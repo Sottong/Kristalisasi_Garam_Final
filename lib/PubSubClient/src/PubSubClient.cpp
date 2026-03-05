@@ -289,8 +289,8 @@ boolean PubSubClient::readByte(uint8_t * result) {
    uint32_t previousMillis = millis();
    while(!_client->available()) {
      yield();
-     uint32_t currentMillis = millis();
-     if(currentMillis - previousMillis >= ((int32_t) this->socketTimeout * 1000)){
+     uint32_t crnMillis = millis();
+     if(crnMillis - previousMillis >= ((int32_t) this->socketTimeout * 1000)){
        return false;
      }
    }
