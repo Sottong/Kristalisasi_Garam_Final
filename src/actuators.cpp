@@ -38,6 +38,17 @@ void initActuators() {
     strip.Show(); // Matikan LED saat awal
 }
 
+const char* getSystemModeStr(SystemMode mode) {
+    switch (mode) {
+        case MODE_STANDBY: return "STANDBY";
+        case MODE_RUNNING: return "RUNNING";
+        case MODE_ERROR:   return "ERROR";
+        case MODE_STOP:    return "STOP";
+        case MODE_MANUAL:  return "MANUAL";
+        default:           return "UNKNOWN";
+    }
+}
+
 // --- Implementasi Kontrol Relay ---
 
 void controlHeater(bool turnOn) {
@@ -233,13 +244,7 @@ void updateDisplay(int displayPage, SystemMode currentMode, String currentTime) 
     case 2: {
         // Display 2: Mode & Jam
         char lineBuffer[20];
-        const char* modeStr = "";
-        switch (currentMode) {
-            case MODE_STANDBY: modeStr = "STANDBY"; break;
-            case MODE_RUNNING: modeStr = "RUNNING"; break;
-            case MODE_ERROR:   modeStr = "ERROR";   break;
-            case MODE_STOP:    modeStr = "STOP";    break;
-        }
+        const char* modeStr = getSystemModeStr(currentMode);
         
         // Baris 0: Mode
         snprintf(lineBuffer, sizeof(lineBuffer), "Mode: %s", modeStr);

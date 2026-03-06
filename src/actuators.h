@@ -8,10 +8,12 @@ enum SystemMode {
     MODE_STANDBY,
     MODE_RUNNING,
     MODE_ERROR,
-    MODE_STOP
+    MODE_STOP,
+    MODE_MANUAL
 };
 
 void initActuators();
+const char* getSystemModeStr(SystemMode mode);
 
 // --- API Kontrol Relay ---
 void controlHeater(bool turnOn);

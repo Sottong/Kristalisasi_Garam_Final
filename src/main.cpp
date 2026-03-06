@@ -38,10 +38,22 @@ unsigned long pMil_Display = 0; // Previous millis untuk display
 const long INTERVAL_DISPLAY = 8000;    // Ganti halaman display setiap 3 detik
 
 unsigned long pMil_5Min = 0;           // Previous millis untuk kirim data 5 menit
-const long INTERVAL_5MIN = 5 * 60000;  // Kirim data setiap 5 menit
+const long INTERVAL_5MIN = 2 * 60000;  // Kirim data setiap 5 menit
 
 unsigned long pMil_30Min = 0;          // Previous millis untuk kirim data 30 menit
 const long INTERVAL_30MIN = 30 * 60000;// Kirim data setiap 30 menit
+
+// --- Konstanta Suhu & Logika Kontrol ---
+const float T_BAWAH = 33.0;
+const float T_TENGAH = 39.0;
+const float T_ATAS = 45.0;
+
+// Variabel Global Control
+bool isManualMode = false;      // false = Otomatis, true = Manual
+bool isError = false;           // Global Error Flag
+bool manualFanCmd = false;      // Command Fan dari MQTT (Manual Mode)
+bool manualHeaterCmd = false;   // Command Heater dari MQTT (Manual Mode)
+bool heaterProtectionActive = false; // Proteksi Heater di Manual Mode
 
 // Variabel Global State
 int currentDisplayPage = 1;
@@ -93,6 +105,9 @@ void wifi_monitoring(unsigned long currentMillis);
 void subscribe_topic();
 void ubi_monitoring();
 void sendDataToUbidots(unsigned long currentMillis);
+void controlSystem();
+void safetyReset();
+void checkAndReportStateChanges();
 
 //
 
@@ -143,6 +158,8 @@ void loop() {
   wifi_monitoring(crnMillis);
   ubi_monitoring();
   sendDataToUbidots(crnMillis);
+  controlSystem(); // Jalankan logika FSM setiap loop
+  checkAndReportStateChanges(); // Cek perubahan state fan/heater secara real-time
 
   if (crnMillis - pMil_1S >= INTERVAL_SENSOR_1S)
   {
@@ -165,6 +182,7 @@ void loop() {
 }
 
 void callback(char *topic, byte *payload, unsigned int length){
+  // Cek apakah masih dalam masa pengabaian (startup delay)
   if (millis() - mqttIgnoreStartTime < MQTT_IGNORE_DURATION) {
     Serial.println("MQTT Ignored: Startup Delay Protection");
     return;
@@ -173,6 +191,64 @@ void callback(char *topic, byte *payload, unsigned int length){
   Serial.print("Message arrived [");
   Serial.print(topic);
   Serial.print("] ");
+  for (int i = 0; i < length; i++) {
+    Serial.print((char)payload[i]);
+  }
+  Serial.println();
+
+  // 1. Kontrol Mode (Manual / Otomatis)
+  // Referensi: '1' = OTOMATIS, '0' = MANUAL
+  if (strstr(topic, ID_MODE_C) != NULL) {
+    if ((char)payload[0] == '1') {
+      if (isManualMode) { // Jika sebelumnya Manual, ubah ke Otomatis
+        isManualMode = false;
+        safetyReset();
+      }
+    } else if ((char)payload[0] == '0') {
+      if (!isManualMode) { // Jika sebelumnya Otomatis, ubah ke Manual
+        isManualMode = true;
+        safetyReset();
+      }
+    }
+  }
+  
+  // 2. Kontrol State Otomatis (Standby/Running/Stop)
+  else if (strstr(topic, ID_STATE_C) != NULL) {
+    if (!isManualMode) {
+      // Logika Cycle: STANDBY -> RUNNING -> STOP -> STANDBY
+      // Mengganti mode secara berurutan setiap kali pesan diterima (tombol ditekan)
+      switch (currentSystemMode) {
+        case MODE_STANDBY:
+          currentSystemMode = MODE_RUNNING;
+          break;
+        case MODE_RUNNING:
+          currentSystemMode = MODE_STOP;
+          break;
+        case MODE_STOP:
+          currentSystemMode = MODE_STANDBY;
+          break;
+        default:
+          currentSystemMode = MODE_STANDBY;
+          break;
+      }
+    }
+  }
+  
+  // 3. Kontrol Manual Fan
+  else if (strstr(topic, ID_FAN_C) != NULL) {
+    if (isManualMode) {
+      if ((char)payload[0] == '1') manualFanCmd = true;
+      else if ((char)payload[0] == '0') manualFanCmd = false;
+    }
+  }
+  
+  // 4. Kontrol Manual Heater
+  else if (strstr(topic, ID_HEATER_C) != NULL) {
+    if (isManualMode) {
+      if ((char)payload[0] == '1') manualHeaterCmd = true;
+      else if ((char)payload[0] == '0') manualHeaterCmd = false;
+    }
+  }
 }
 
 String stringWaktu()
@@ -261,10 +337,159 @@ void sendDataToUbidots(unsigned long currentMillis)
       // Kirim Status Aktuator & Mode
       client.add(ID_FAN_STATE_P, isFanOn() ? 1 : 0);
       client.add(ID_HEATER_STATE_P, isHeaterOn() ? 1 : 0);
-      client.add(ID_CURRENT_STATE_P, (int)currentSystemMode);
+      
+      char ctxState[64];
+      snprintf(ctxState, sizeof(ctxState), "\"kondisi\":\"%s\"", getSystemModeStr(currentSystemMode));
+      client.add(ID_CURRENT_STATE_P, (int)currentSystemMode, ctxState);
 
       client.ubidotsPublish(DEVICE_LABEL);
       Serial.println(F("Data sensor & state terkirim ke Ubidots (5 Menit)"));
     }
+  }
+}
+
+// --- Fungsi Safety Reset ---
+void safetyReset() {
+  controlFan(false);
+  controlHeater(false);
+  manualFanCmd = false;
+  manualHeaterCmd = false;
+  heaterProtectionActive = false;
+  
+  // Jika kembali ke Auto, default ke STANDBY
+  if (!isManualMode) {
+    currentSystemMode = MODE_STANDBY;
+  } else {
+    currentSystemMode = MODE_MANUAL;
+  }
+  Serial.println(F("Safety Reset Triggered"));
+}
+
+// --- Logika Utama Sistem (FSM) ---
+void controlSystem() {
+  float t = getAvgTemperature();
+
+  // --- TRIGGER ERROR OTOMATIS ---
+  // Jika sensor tidak terbaca (NaN) atau suhu melebihi batas aman (misal 60°C)
+  if (isnan(t) || t > 60.0) {
+    isError = true;
+  } else {
+    isError = false;
+  }
+
+  // 1. GLOBAL ERROR STATE
+  // Prioritas tertinggi, mengabaikan mode lain
+  if (isError) {
+    currentSystemMode = MODE_ERROR;
+    controlFan(false);
+    controlHeater(false);
+    setLedError(); // LED Merah Kedip
+    return;
+  }
+
+  // 2. MODE MANUAL
+  if (isManualMode) {
+    currentSystemMode = MODE_MANUAL;
+    setLedManual(); // LED Biru
+
+    // Kontrol Fan Manual
+    controlFan(manualFanCmd);
+
+    // Proteksi Heater Manual
+    if (t > T_ATAS) {
+      heaterProtectionActive = true; // Lock heater OFF
+    } else if (t < T_TENGAH) {
+      heaterProtectionActive = false; // Unlock heater
+    }
+
+    // Kontrol Heater Manual dengan Proteksi
+    if (heaterProtectionActive) {
+      controlHeater(false);
+    } else {
+      controlHeater(manualHeaterCmd);
+    }
+    return;
+  }
+
+  // 3. MODE OTOMATIS
+  // State diatur via MQTT (ID_STATE_C) -> currentSystemMode
+  switch (currentSystemMode) {
+    case MODE_STANDBY:
+      setLedStandby(); // LED Kuning
+      controlFan(false);
+      controlHeater(false);
+      break;
+
+    case MODE_STOP:
+      setLedStop(); // LED Putih
+      controlFan(false);
+      controlHeater(false);
+      break;
+
+    case MODE_RUNNING:
+      setLedRunning(); // LED Hijau
+      
+      // Logika Hysteresis Otomatis
+      // Rising: < 33 ON. Falling: > 45 OFF. Hysteresis ON lagi di 39.
+      // Implementasi: Jika > 45 OFF. Jika < 39 ON. (39 mencakup < 33)
+      if (t > T_ATAS) {
+        controlHeater(false);
+        controlFan(true); // Fan ON saat cooling
+      } else if (t < T_TENGAH) {
+        controlHeater(true);
+        controlFan(false); // Fan OFF saat heating
+      }
+      // Jika suhu di antara 39 - 45, pertahankan status terakhir (Hysteresis)
+      break;
+      
+    default:
+      // Fallback safety
+      controlFan(false);
+      controlHeater(false);
+      break;
+  }
+}
+
+// --- Fungsi Cek Perubahan State (Event Based) ---
+void checkAndReportStateChanges() {
+  // Variabel statis untuk menyimpan status terakhir
+  static bool lastFanState = false;
+  static bool lastHeaterState = false;
+  static SystemMode lastSystemModeState = MODE_STANDBY;
+
+  bool currentFanState = isFanOn();
+  bool currentHeaterState = isHeaterOn();
+  
+  bool stateChanged = false;
+
+  // Cek perubahan Fan
+  if (currentFanState != lastFanState) {
+    lastFanState = currentFanState;
+    stateChanged = true;
+  }
+  // Cek perubahan Heater
+  if (currentHeaterState != lastHeaterState) {
+    lastHeaterState = currentHeaterState;
+    stateChanged = true;
+  }
+  // Cek perubahan Mode Sistem
+  if (currentSystemMode != lastSystemModeState) {
+    lastSystemModeState = currentSystemMode;
+    stateChanged = true;
+  }
+
+  if (stateChanged && fl_wifi_connected && client.connected()) {
+    client.add(ID_FAN_STATE_P, currentFanState ? 1 : 0);
+    client.add(ID_HEATER_STATE_P, currentHeaterState ? 1 : 0);
+    client.ubidotsPublish(DEVICE_LABEL);
+    // Tambahkan data suhu dan kelembapan saat terjadi perubahan state
+    client.add(ID_SUHU_P, getAvgTemperature());
+    client.add(ID_KELEMBABAN_P, getAvgHumidity());
+    
+    char ctxState[64];
+    snprintf(ctxState, sizeof(ctxState), "\"kondisi\":\"%s\"", getSystemModeStr(currentSystemMode));
+    client.add(ID_CURRENT_STATE_P, (int)currentSystemMode, ctxState);
+    client.ubidotsPublish(DEVICE_LABEL);
+    Serial.println(F("State Change Detected: Data sent to Ubidots"));
   }
 }
