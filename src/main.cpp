@@ -43,6 +43,9 @@ const long INTERVAL_5MIN = 2 * 60000;  // Kirim data setiap 5 menit
 unsigned long pMil_30Min = 0;          // Previous millis untuk kirim data 30 menit
 const long INTERVAL_30MIN = 30 * 60000;// Kirim data setiap 30 menit
 
+unsigned long pMil_Resubscribe = 0;    // Previous millis untuk resubscribe
+const long INTERVAL_RESUBSCRIBE = 60 * 60000; // Resubscribe setiap 1 jam
+
 // --- Konstanta Suhu & Logika Kontrol ---
 const float T_BAWAH = 33.0;
 const float T_TENGAH = 39.0;
@@ -161,6 +164,17 @@ void loop() {
   controlSystem(); // Jalankan logika FSM setiap loop
   checkAndReportStateChanges(); // Cek perubahan state fan/heater secara real-time
 
+  // Resubscribe rutin setiap 1 jam untuk menjaga koneksi topik
+  if (crnMillis - pMil_Resubscribe >= INTERVAL_RESUBSCRIBE)
+  {
+    pMil_Resubscribe = crnMillis;
+    if (fl_wifi_connected && client.connected())
+    {
+      Serial.println(F("Melakukan Resubscribe Topik Rutin (1 Jam)..."));
+      subscribe_topic();
+    }
+  }
+
   if (crnMillis - pMil_1S >= INTERVAL_SENSOR_1S)
   {
     pMil_1S = crnMillis;
@@ -215,22 +229,15 @@ void callback(char *topic, byte *payload, unsigned int length){
   // 2. Kontrol State Otomatis (Standby/Running/Stop)
   else if (strstr(topic, ID_STATE_C) != NULL) {
     if (!isManualMode) {
-      // Logika Cycle: STANDBY -> RUNNING -> STOP -> STANDBY
-      // Mengganti mode secara berurutan setiap kali pesan diterima (tombol ditekan)
-      switch (currentSystemMode) {
-        case MODE_STANDBY:
-          currentSystemMode = MODE_RUNNING;
-          break;
-        case MODE_RUNNING:
-          currentSystemMode = MODE_STOP;
-          break;
-        case MODE_STOP:
-          currentSystemMode = MODE_STANDBY;
-          break;
-        default:
-          currentSystemMode = MODE_STANDBY;
-          break;
-      }
+      // Mapping Slider: 1=STANDBY, 2=RUNNING, 3=STOP
+      char p[length + 1];
+      memcpy(p, payload, length);
+      p[length] = '\0';
+      int val = atoi(p); // Mengubah payload ke int (misal "1.0" -> 1)
+
+      if (val == 1) currentSystemMode = MODE_STANDBY;
+      else if (val == 2) currentSystemMode = MODE_RUNNING;
+      else if (val == 3) currentSystemMode = MODE_STOP;
     }
   }
   
@@ -368,23 +375,37 @@ void safetyReset() {
 // --- Logika Utama Sistem (FSM) ---
 void controlSystem() {
   float t = getAvgTemperature();
+  float h = getAvgHumidity();
+
+  // Variabel statis untuk menyimpan mode sebelum error terjadi
+  static SystemMode lastValidMode = MODE_STANDBY;
 
   // --- TRIGGER ERROR OTOMATIS ---
   // Jika sensor tidak terbaca (NaN) atau suhu melebihi batas aman (misal 60°C)
-  if (isnan(t) || t > 60.0) {
-    isError = true;
-  } else {
-    isError = false;
-  }
+  bool errorCondition = (isnan(t) || t > 60.0);
 
   // 1. GLOBAL ERROR STATE
   // Prioritas tertinggi, mengabaikan mode lain
-  if (isError) {
-    currentSystemMode = MODE_ERROR;
+  if (errorCondition) {
+    if (!isError) {
+      isError = true;
+      // Simpan mode terakhir jika bukan error
+      if (currentSystemMode != MODE_ERROR) {
+        lastValidMode = currentSystemMode;
+      }
+      currentSystemMode = MODE_ERROR;
+    }
     controlFan(false);
     controlHeater(false);
     setLedError(); // LED Merah Kedip
     return;
+  }
+  else {
+    // Auto-Recovery: Jika sebelumnya error, kembalikan ke mode terakhir
+    if (isError) {
+      isError = false;
+      currentSystemMode = lastValidMode;
+    }
   }
 
   // 2. MODE MANUAL
@@ -429,17 +450,21 @@ void controlSystem() {
     case MODE_RUNNING:
       setLedRunning(); // LED Hijau
       
-      // Logika Hysteresis Otomatis
-      // Rising: < 33 ON. Falling: > 45 OFF. Hysteresis ON lagi di 39.
-      // Implementasi: Jika > 45 OFF. Jika < 39 ON. (39 mencakup < 33)
+      // --- Logika Heater (Tetap) ---
       if (t > T_ATAS) {
         controlHeater(false);
-        controlFan(true); // Fan ON saat cooling
       } else if (t < T_TENGAH) {
         controlHeater(true);
-        controlFan(false); // Fan OFF saat heating
       }
-      // Jika suhu di antara 39 - 45, pertahankan status terakhir (Hysteresis)
+
+      // --- Logika Fan (Baru) ---
+      // ON: Suhu > 43 && Kelembaban > 70
+      // OFF: Suhu <= 40 || Kelembaban < 60
+      if (t > 43.0 && h > 70.0) {
+        controlFan(true);
+      } else if (t <= 40.0 || h < 60.0) {
+        controlFan(false);
+      }
       break;
       
     default:
