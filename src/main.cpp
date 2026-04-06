@@ -22,6 +22,8 @@
 #include <NeoPixelBus.h>
 #include "sensors.h"
 #include "actuators.h"
+#include <WiFiClientSecure.h>
+#include <UniversalTelegramBot.h>
 
 
 // ============================================================================
@@ -89,6 +91,13 @@ SystemMode currentSystemMode = MODE_STANDBY; // Default mode awal
 // ============================================================================
 Ubidots client(TOKEN);
 
+// Telegram Bot
+#define BOT_TOKEN "8781715102:AAHjpdZhySokoQAGli4dBnwbyr9Uzt9NRg4"
+#define CHAT_ID "684783073"
+WiFiClientSecure secured_client;
+UniversalTelegramBot bot(BOT_TOKEN, secured_client);
+bool errorNotified = false;
+
 // wifi
 bool fl_wifi_connected = false;
 
@@ -122,6 +131,9 @@ void setup() {
   initActuators();
   
   lcd_boot(); // Tampilkan logo/boot screen di LCD
+
+  // Telegram SSL/TLS config
+  secured_client.setInsecure();
 
   // Ubidots
   client.setDebug(true); // Pass a true or false bool value to activate debug messages
@@ -398,13 +410,33 @@ void controlSystem() {
     controlFan(false);
     controlHeater(false);
     setLedError(); // LED Merah Kedip
+
+    // Kirim notifikasi Telegram sekali
+    if (!errorNotified && fl_wifi_connected) {
+      String message = "⚠️ *ALARM SISTEM* ⚠️\nTerjadi kesalahan pada sensor suhu!\nSuhu saat ini: ";
+      if (isnan(t)) {
+        message += "Sensor Tidak Terbaca (NaN)";
+      } else {
+        message += String(t) + " °C";
+      }
+      bot.sendMessage(CHAT_ID, message, "Markdown");
+      errorNotified = true;
+      Serial.println("Telegram: Notifikasi Error Terkirim");
+    }
+
     return;
   }
   else {
     // Auto-Recovery: Jika sebelumnya error, kembalikan ke mode terakhir
     if (isError) {
       isError = false;
+      errorNotified = false; // Reset notifikasi agar dapat mengirim kembali jika terjadi error lain waktu
       currentSystemMode = lastValidMode;
+      
+      if (fl_wifi_connected) {
+        bot.sendMessage(CHAT_ID, "✅ *INFO SISTEM* ✅\nSistem kembali normal. Sensor suhu telah terdeteksi.", "Markdown");
+        Serial.println("Telegram: Notifikasi Recovery Terkirim");
+      }
     }
   }
 
