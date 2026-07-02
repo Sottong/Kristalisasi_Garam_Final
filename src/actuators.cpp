@@ -1,3 +1,12 @@
+// ============================================================================
+// LAMPIRAN 2.4: File Implementasi Aktuator (actuators.cpp)
+// Deskripsi   : Implementasi kontrol relay pemanas dan kipas (aktif low), transisi
+//               warna LED RGB NeoPixel (WS2812B) untuk penunjuk status, serta
+//               logika rotasi tampilan menu monitor (4 halaman) pada layar LCD.
+// Proyek      : Sistem Monitoring dan Kontrol Lingkungan Garam Tunnel berbasis IoT
+// Programmer  : Syaiful Lutfi (NIM: 191220000202)
+// ============================================================================
+
 #include "actuators.h"
 #include "index.h"
 #include "sensors.h" 

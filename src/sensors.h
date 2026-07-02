@@ -1,3 +1,11 @@
+// ============================================================================
+// LAMPIRAN 2.1: File Header Sensor (sensors.h)
+// Deskripsi   : Deklarasi fungsi-fungsi inisialisasi dan pengambilan data 
+//               sensor (Suhu, Kelembapan, LDR, dan Sensor Hujan).
+// Proyek      : Sistem Monitoring dan Kontrol Lingkungan Garam Tunnel berbasis IoT
+// Programmer  : Syaiful Lutfi (NIM: 191220000202)
+// ============================================================================
+
 #ifndef SENSORS_MODULE_H
 #define SENSORS_MODULE_H
 

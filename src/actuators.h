@@ -1,3 +1,12 @@
+// ============================================================================
+// LAMPIRAN 2.3: File Header Aktuator (actuators.h)
+// Deskripsi   : Deklarasi enumerasi mode sistem (SystemMode), fungsi kontrol
+//               relay kipas & pemanas, fungsi kontrol animasi LED RGB,
+//               LED status Wi-Fi, dan fungsi visualisasi layar LCD 16x2 I2C.
+// Proyek      : Sistem Monitoring dan Kontrol Lingkungan Garam Tunnel berbasis IoT
+// Programmer  : Syaiful Lutfi (NIM: 191220000202)
+// ============================================================================
+
 #ifndef ACTUATORS_H
 #define ACTUATORS_H
 

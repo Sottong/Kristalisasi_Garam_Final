@@ -1,3 +1,12 @@
+// ============================================================================
+// LAMPIRAN 2.2: File Implementasi Sensor (sensors.cpp)
+// Deskripsi   : Implementasi pembacaan sensor AHT10 menggunakan filter rata-rata
+//               bergerak (Moving Average), serta pembacaan analog sensor LDR
+//               dan pendeteksi hujan beserta klasifikasi status lingkungannya.
+// Proyek      : Sistem Monitoring dan Kontrol Lingkungan Garam Tunnel berbasis IoT
+// Programmer  : Syaiful Lutfi (NIM: 191220000202)
+// ============================================================================
+
 #include "index.h"
 #include "sensors.h"
 #include <Adafruit_AHT10.h>

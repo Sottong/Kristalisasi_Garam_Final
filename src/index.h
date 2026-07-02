@@ -1,3 +1,12 @@
+// ============================================================================
+// LAMPIRAN 2.5: File Pemetaan Pin Hardware (index.h)
+// Deskripsi   : Definisi pin-pin GPIO mikrokontroler ESP32 untuk sensor (LDR,
+//               Rain, I2C SDA/SCL) dan aktuator (Fan, Heater, RGB, LED Status)
+//               agar pemetaan hardware modular dan mudah dikonfigurasi.
+// Proyek      : Sistem Monitoring dan Kontrol Lingkungan Garam Tunnel berbasis IoT
+// Programmer  : Syaiful Lutfi (NIM: 191220000202)
+// ============================================================================
+
 #ifndef INDEX_H
 #define INDEX_H
 

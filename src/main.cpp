@@ -1,14 +1,15 @@
+// ============================================================================
+// LAMPIRAN 2.6: File Program Utama (main.cpp)
+// Deskripsi   : Kode program utama sistem berbasis ESP32. Mengelola koneksi WiFi,
+//               sinkronisasi waktu NTP, pengiriman data MQTT ke Ubidots, alarm
+//               Telegram Bot, serta logika kontrol mesin status terhingga (FSM)
+//               untuk otomasi kipas dan pemanas dalam tunnel kristalisasi garam.
+// Proyek      : Sistem Monitoring dan Kontrol Lingkungan Garam Tunnel berbasis IoT
+// Programmer  : Syaiful Lutfi (NIM: 191220000202)
+// Tanggal     : 30 Januari 2026 (Versi 1.0.0)
+// ============================================================================
+
 #include <Arduino.h>
-/*
- *****************************************************************************
- * PROJECT NAME: Alat pengkristal garam
- * AUTHOR      : Syaiful lutfi
- * DATE        : 30 januari 2026
- * VERSION     : 1.0.0
- * DESCRIPTION :
- * Memonitor garam tunnel secara real-time menggunakan sensor
- *****************************************************************************
- */
 
 // ============================================================================
 // SECTION 1: LIBRARIES
