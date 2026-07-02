@@ -15,6 +15,7 @@
 // SECTION 1: LIBRARIES
 // Masukkan semua library yang dibutuhkan di sini.
 // ============================================================================
+#include "secrets.h"
 #include "UbidotsESPMQTT.h"
 #include "actuators.h"
 #include "sensors.h"
@@ -64,17 +65,12 @@ bool heaterProtectionActive = false; // Proteksi Heater di Manual Mode
 int currentDisplayPage = 1;
 SystemMode currentSystemMode = MODE_STANDBY; // Default mode awal
 
-// Shared Macros (copied from main.cpp so helper.c can use them)
-// #define TOKEN "BBUS-LzSXTeqyDcrpmddmYdmhmQQT9XBcs9"
-// #define WIFINAME "KosElisa"
-// #define WIFIPASS "kosElisa123456"
-// #define DEVICE_LABEL "garam-tunnel"
+// Credentials & Config (Membaca konstanta dari secrets.h)
+#define TOKEN UBIDOTS_TOKEN
+#define WIFINAME WIFI_SSID
+#define WIFIPASS WIFI_PASSWORD
+// DEVICE_LABEL sudah didefinisikan secara langsung di secrets.h
 
-// Akun baru
-#define TOKEN "BBUS-zU6tkuMbBfteQE6M1BOZCcD3sTqKHm"
-#define WIFINAME "garam"
-#define WIFIPASS "garamtunnel"
-#define DEVICE_LABEL "garam-tunnel"
 
 // ID variable ubidots
 #define ID_SUHU_P "suhu"
@@ -97,9 +93,9 @@ SystemMode currentSystemMode = MODE_STANDBY; // Default mode awal
 // ============================================================================
 Ubidots client(TOKEN);
 
-// Telegram Bot
-#define BOT_TOKEN "8781715102:AAHjpdZhySokoQAGli4dBnwbyr9Uzt9NRg4"
-#define CHAT_ID "684783073"
+// Telegram Bot (Membaca konstanta dari secrets.h)
+#define BOT_TOKEN TELEGRAM_BOT_TOKEN
+#define CHAT_ID TELEGRAM_CHAT_ID
 WiFiClientSecure secured_client;
 UniversalTelegramBot bot(BOT_TOKEN, secured_client);
 bool errorNotified = false;
